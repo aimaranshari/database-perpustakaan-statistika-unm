@@ -3,6 +3,7 @@ from datetime import date
 import streamlit as st
 from sqlalchemy.exc import IntegrityError
 
+from abstrak import ambil_isi_abstrak
 from db import get_prodi_by_tahun, simpan_skripsi
 from ocr import baca_foto, foto_ke_teks
 from sampul import parse_sampul
@@ -15,6 +16,7 @@ for k in FIELD:
     st.session_state.setdefault(k, "")
 st.session_state.setdefault("uploader_ver", 0)
 st.session_state.setdefault("sampul_raw", "")
+st.session_state.setdefault("abstrak_raw", "")
 
 
 def notif(jenis: str, teks: str):
@@ -81,7 +83,11 @@ def jalankan_ocr():
         return
     try:
         hasil = [foto_ke_teks(f) for f in files]
-        s.abstrak = "\n\n".join(h for h in hasil if h)
+        gabung = "\n\n".join(h for h in hasil if h)
+        s.abstrak_raw = gabung
+        if s.get("isi_saja", True):
+            gabung = ambil_isi_abstrak(gabung)
+        s.abstrak = gabung
         notif("success", "Teks terbaca. Periksa dan koreksi sebelum disimpan.")
     except Exception as e:
         notif("error", f"OCR gagal ({type(e).__name__}).")
@@ -111,6 +117,7 @@ def simpan():
     for k in FIELD:
         s[k] = ""
     s.sampul_raw = ""
+    s.abstrak_raw = ""
     s.uploader_ver += 1  # kosongkan kolom upload foto
     notif("success", "Data berhasil disimpan.")
 
@@ -163,7 +170,15 @@ st.file_uploader(
     accept_multiple_files=True,
     key=f"foto_{st.session_state.uploader_ver}",
 )
+st.checkbox(
+    "Ambil isi abstrak saja (buang sitasi di atas dan Kata Kunci)",
+    value=True,
+    key="isi_saja",
+)
 st.button("🔍 Baca teks dari foto", on_click=jalankan_ocr)
+if st.session_state.abstrak_raw:
+    with st.expander("Lihat teks mentah hasil baca abstrak"):
+        st.text(st.session_state.abstrak_raw)
 st.text_area("Teks abstrak (bisa diedit)", key="abstrak", height=300)
 
 st.button("💾 Simpan", type="primary", on_click=simpan)
