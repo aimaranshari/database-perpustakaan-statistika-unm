@@ -8,33 +8,62 @@ import re
 SITASI_AKHIR = re.compile(
     r"\(\s*(?:dibimbing|di\s*bimbing|dibimbin\w*|pembimbing)\b[^)]*\)\.?", re.I)
 KATA_KUNCI = re.compile(r"\b(?:kata\s*[-]?\s*kunci|key\s*words?|keywords?)\b\s*[:;.]?", re.I)
+PENANDA_SITASI = re.compile(
+    r"skripsi|tesis|disertasi|program\s*studi|fakult\w*|universitas|"
+    r"dibimbing|pembimbing|tahun\s+(?:19|20)\d{2}\)", re.I)
 JUNK_AWAL = re.compile(r"[a-z]{1,2}|[^\w\s]+")
+
+AWAL_KALIMAT = re.compile(r"[A-Z][a-z]{2,}(?:[-/][A-Za-z]+)?")
+KATA_NORMAL = re.compile(r"\(?[A-Za-z][A-Za-z\-/]*[,.;:)]*")
+
+
+def _junk(tok: str) -> bool:
+    return len(tok) <= 2 or bool(re.search(r"[^\w.,;:()\-/]", tok))
+
+
+def _awal_isi(sisa: str):
+    """Cari posisi token pertama yang tampak seperti awal kalimat isi abstrak."""
+    token = sisa.split()
+    for i, tok in enumerate(token):
+        if not AWAL_KALIMAT.fullmatch(tok):
+            continue
+        if i == 0:
+            continue  # token pertama masih lanjutan penanda (mis. nama universitas)
+        if not (re.search(r"[.)!?]$", token[i - 1]) or _junk(token[i - 1])):
+            continue
+        berikut = token[i + 1:i + 5]
+        normal = sum(bool(KATA_NORMAL.fullmatch(t)) and len(t) >= 2 for t in berikut)
+        if len(berikut) >= 2 and normal >= max(2, len(berikut) - 1):
+            return " ".join(token[i:])
+    return None
 
 
 def _buang_sitasi(teks: str) -> str:
-    kepala = teks[:1500]
-    m = SITASI_AKHIR.search(kepala)
+    # 1) paling pasti: sitasi berakhir dengan "(dibimbing oleh ...)"
+    m = SITASI_AKHIR.search(teks[:1500])
     if m:
         return teks[m.end():]
-    # cadangan: tidak ada "(dibimbing ...)", tapi jelas ada sitasi di awal
-    kepala = teks[:1200]
-    if re.search(r"skripsi|tesis", kepala, re.I):
-        univ = list(re.finditer(r"universitas\s+\w+(?:\s+\w+)?", kepala, re.I))
-        if univ:
-            sisa = teks[univ[-1].end():]
-            akhir = re.search(r"[.)]\s", sisa)
-            if akhir:
-                return sisa[akhir.end():]
+
+    # 2) bagian pembimbing rusak/hilang: cari penanda sitasi terakhir di awal teks,
+    #    lalu lompat ke awal kalimat bersih berikutnya
+    kepala = teks[:800]
+    if re.search(r"skripsi|tesis|disertasi", kepala, re.I):
+        penanda = list(PENANDA_SITASI.finditer(kepala))
+        if penanda:
+            hasil = _awal_isi(teks[penanda[-1].end():])
+            if hasil:
+                return hasil
     return teks
 
 
 def ambil_isi_abstrak(teks: str) -> str:
     teks = re.sub(r"^\s*(?:abstrak|abstract)\b[\s:.\-]*", "", teks, flags=re.I)
-    teks = _buang_sitasi(teks)
 
     m = KATA_KUNCI.search(teks)
     if m:
         teks = teks[:m.start()]
+
+    teks = _buang_sitasi(teks)
 
     # buang simbol sampah di tengah teks (biasanya dari bayangan tepi halaman)
     teks = re.sub(r"(?<=\s)[=|©—–~_•»«<>]+(?=\s)", "", teks)
