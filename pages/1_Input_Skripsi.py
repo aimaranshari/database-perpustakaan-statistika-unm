@@ -4,7 +4,8 @@ import streamlit as st
 from sqlalchemy.exc import IntegrityError
 
 from db import get_prodi_by_tahun, simpan_skripsi
-from ocr import foto_ke_teks
+from ocr import baca_foto, foto_ke_teks
+from sampul import parse_sampul
 from terjemah import id_ke_en
 
 st.set_page_config(page_title="Input Skripsi", page_icon="📝")
@@ -13,6 +14,7 @@ FIELD = ("judul", "judul_en", "nama", "nim", "abstrak")
 for k in FIELD:
     st.session_state.setdefault(k, "")
 st.session_state.setdefault("uploader_ver", 0)
+st.session_state.setdefault("sampul_raw", "")
 
 
 def notif(jenis: str, teks: str):
@@ -30,6 +32,45 @@ def terjemahkan():
         notif("success", "Terjemahan terisi. Periksa dan edit bila perlu.")
     except Exception as e:
         notif("error", f"Terjemahan gagal ({type(e).__name__}). Coba lagi atau isi manual.")
+
+
+def baca_sampul():
+    s = st.session_state
+    f = s.get(f"sampul_{s.uploader_ver}")
+    if not f:
+        notif("warning", "Upload foto sampul dulu.")
+        return
+    try:
+        mentah = baca_foto(f, psm=4, rapikan=False)
+        h = parse_sampul(mentah)
+    except Exception as e:
+        notif("error", f"Gagal membaca sampul ({type(e).__name__}).")
+        return
+    s.sampul_raw = mentah
+
+    for k in ("judul", "nama", "nim"):
+        if h[k]:
+            s[k] = h[k]
+
+    catatan = ""
+    if h["tahun"] and 1990 <= h["tahun"] <= date.today().year:
+        s.tahun = h["tahun"]
+        catatan += f" Tahun {h['tahun']} diambil dari sampul."
+    if h["judul"]:
+        if h["judul_en"]:
+            s.judul_en = h["judul_en"]
+        else:
+            try:
+                s.judul_en = id_ke_en(h["judul"])
+                catatan += " Judul Inggris tidak ada di sampul, jadi diterjemahkan otomatis."
+            except Exception:
+                catatan += " Judul Inggris gagal diterjemahkan, isi manual."
+
+    kosong = [n for n, k in (("judul", "judul"), ("nama", "nama"), ("NIM", "nim")) if not h[k]]
+    if kosong:
+        notif("warning", "Belum terbaca: " + ", ".join(kosong) + ". Isi manual." + catatan)
+    else:
+        notif("success", "Sampul terbaca. Periksa semua kolom sebelum disimpan." + catatan)
 
 
 def jalankan_ocr():
@@ -69,6 +110,7 @@ def simpan():
         return
     for k in FIELD:
         s[k] = ""
+    s.sampul_raw = ""
     s.uploader_ver += 1  # kosongkan kolom upload foto
     notif("success", "Data berhasil disimpan.")
 
@@ -95,6 +137,18 @@ st.caption(
     f"Universitas: {prodi['universitas']}"
 )
 
+st.subheader("Sampul (opsional)")
+st.file_uploader(
+    "Foto sampul skripsi",
+    type=["jpg", "jpeg", "png"],
+    key=f"sampul_{st.session_state.uploader_ver}",
+)
+st.button("📷 Baca sampul", on_click=baca_sampul)
+if st.session_state.sampul_raw:
+    with st.expander("Lihat teks mentah hasil baca sampul"):
+        st.text(st.session_state.sampul_raw)
+
+st.subheader("Data skripsi")
 st.text_area("Judul (Bahasa Indonesia)", key="judul")
 st.text_area("Judul (Bahasa Inggris)", key="judul_en")
 st.button("🌐 Terjemahkan judul ke Inggris", on_click=terjemahkan)
