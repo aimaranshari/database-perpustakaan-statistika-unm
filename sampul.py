@@ -174,9 +174,9 @@ def parse_sampul(teks: str) -> dict:
     j_id, j_en = _pisah_judul(baris_judul)
     rapi = lambda s: re.sub(r"\s+", " ", s).strip(" ,.:;-")
     return {
-        "judul": _judul_case(rapi(j_id)),
-        "judul_en": _judul_case(rapi(j_en)),
-        "nama": _nama_case(rapi(nama)),
+        "judul": rapi(j_id),
+        "judul_en": rapi(j_en),
+        "nama": rapi(nama),
         "nim": nim,
         "tahun": tahun,
     }
