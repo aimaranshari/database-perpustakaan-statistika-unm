@@ -5,3 +5,4 @@ pytesseract
 pillow
 numpy
 deep-translator
+openpyxl
